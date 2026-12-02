@@ -85,6 +85,7 @@ function CategoryBreakdown({
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-xs text-gray-500 flex-shrink-0">
                             {formatDate(e.date)}
+                            {e.payment_method ? ` · ${e.payment_method}` : ""}
                           </span>
                           {e.note && (
                             <span className="text-xs text-gray-400 italic truncate">
@@ -541,7 +542,7 @@ export default function DashboardPage() {
                 <div key={record.id} className="py-2.5 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-gray-800 truncate">{record.source}</p>
-                    <p className="text-xs text-gray-400">{formatDate(record.date)} · {record.payment_method || "Payment method not recorded"}{record.note ? ` · ${record.note}` : ""}</p>
+                    <p className="text-xs text-gray-400">{formatDate(record.date)}{record.payment_method ? ` · ${record.payment_method}` : ""}{record.note ? ` · ${record.note}` : ""}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm font-medium text-gray-900">{formatCurrency(record.amount)}</span>
