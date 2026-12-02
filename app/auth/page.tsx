@@ -52,8 +52,8 @@ export default function AuthPage() {
         </h1>
         <p className="text-gray-500 mt-1 text-sm">
           {mode === "login"
-            ? "Sign in to your expense tracker"
-            : "Start tracking your expenses"}
+            ? "Sign in to Expense Tracker"
+            : "Start tracking your debits"}
         </p>
       </div>
 

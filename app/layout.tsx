@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Expense Tracker",
-  description: "Personal expense tracker",
+  description: "Personal credit and debit tracker",
   manifest: "/manifest.json",
   icons: {
     icon: [

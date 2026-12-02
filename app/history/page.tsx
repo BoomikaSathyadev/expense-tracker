@@ -326,7 +326,7 @@ export default function HistoryPage() {
       return;
     }
     if (!editForm.paymentMethod) {
-      setEditError("Select how the expense was paid");
+      setEditError("Select how the debit was paid");
       return;
     }
 
@@ -360,7 +360,7 @@ export default function HistoryPage() {
   }
 
   async function deleteExpense(id: string) {
-    if (!confirm("Delete this expense?")) return;
+    if (!confirm("Delete this debit?")) return;
     setDeletingId(id);
     const supabase = createClient();
     const { error } = await supabase.from("expenses").delete().eq("id", id);
@@ -406,13 +406,13 @@ export default function HistoryPage() {
         )}
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-gray-500 uppercase tracking-wide">Income</p>
+            <p className="text-xs text-gray-500 uppercase tracking-wide">Credit</p>
             <p className="text-sm font-semibold text-gray-900">
               {formatCurrency(incomeRecords.reduce((sum, record) => sum + Number(record.amount), 0))}
             </p>
           </div>
           {incomeRecords.length === 0 ? (
-            <p className="text-sm text-gray-400">No income for {formatMonthYear(selectedYear, selectedMonth)}.</p>
+            <p className="text-sm text-gray-400">No credit for {formatMonthYear(selectedYear, selectedMonth)}.</p>
           ) : incomeRecords.map((record) => (
             <div key={record.id} className="flex items-start justify-between gap-3 py-2 border-t border-gray-100">
               <div className="min-w-0">
@@ -460,7 +460,7 @@ export default function HistoryPage() {
 
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-gray-500 uppercase tracking-wide">Expenses</p>
+            <p className="text-xs text-gray-500 uppercase tracking-wide">Debit</p>
             <p className="text-sm font-semibold text-gray-900">
               {formatCurrency(expenses.reduce((sum, expense) => sum + Number(expense.amount), 0))}
             </p>
@@ -468,7 +468,7 @@ export default function HistoryPage() {
 
           {expenses.length === 0 ? (
             <p className="text-sm text-gray-400 border-t border-gray-100 py-2">
-              No expenses for {formatMonthYear(selectedYear, selectedMonth)}.
+              No debits for {formatMonthYear(selectedYear, selectedMonth)}.
             </p>
           ) : expenses.map((expense) =>
           editingId === expense.id ? (

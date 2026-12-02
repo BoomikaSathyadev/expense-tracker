@@ -1,7 +1,7 @@
 {
   "name": "Expense Tracker",
-  "short_name": "Expenses",
-  "description": "Personal expense tracker",
+  "short_name": "Debit",
+  "description": "Personal credit and debit tracker",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",

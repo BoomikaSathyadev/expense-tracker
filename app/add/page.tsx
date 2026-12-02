@@ -33,7 +33,7 @@ export default function AddExpensePage() {
       return;
     }
     if (!paymentMethod) {
-      setError("Select how the expense was paid");
+      setError("Select how the debit was paid");
       return;
     }
     if (category === "Other" && !customCategory.trim()) {
@@ -79,7 +79,7 @@ export default function AddExpensePage() {
   return (
     <div className="min-h-screen pb-20 max-w-lg mx-auto">
       <div className="px-4 pt-8 pb-4">
-        <h1 className="text-xl font-semibold text-gray-900">Add Expense</h1>
+        <h1 className="text-xl font-semibold text-gray-900">Add Debit</h1>
       </div>
 
       <form onSubmit={handleSubmit} className="px-4 space-y-4">
@@ -199,7 +199,7 @@ export default function AddExpensePage() {
           disabled={saving}
           className="w-full bg-gray-900 text-white py-3 rounded-lg font-medium disabled:opacity-50 mt-2"
         >
-          {saving ? "Saving…" : "Add Expense"}
+          {saving ? "Saving…" : "Add Debit"}
         </button>
       </form>
 

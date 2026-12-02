@@ -103,7 +103,7 @@ export default function SettingsPage() {
   async function handleClearData() {
     if (
       !confirm(
-        "This will permanently delete ALL your expenses, income, lending transactions, repayment records and starting balances. This cannot be undone. Continue?"
+        "This will permanently delete ALL your debits, credits, lending transactions, repayment records and starting balances. This cannot be undone. Continue?"
       )
     )
       return;
@@ -260,7 +260,7 @@ export default function SettingsPage() {
             Danger Zone
           </p>
           <p className="text-sm text-gray-600 mb-3">
-            Permanently delete all your expenses, income, lending transactions, repayment records and starting balances.
+            Permanently delete all your debits, credits, lending transactions, repayment records and starting balances.
           </p>
           <button
             onClick={handleClearData}

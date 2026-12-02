@@ -393,7 +393,7 @@ export default function DashboardPage() {
   async function saveIncome() {
     const val = Number(incomeForm.amount);
     if (!incomeForm.source.trim()) {
-      setIncomeError("Enter an income source");
+      setIncomeError("Enter a credit source");
       return;
     }
     if (!Number.isFinite(val) || val <= 0) {
@@ -405,7 +405,7 @@ export default function DashboardPage() {
       return;
     }
     if (!incomeForm.paymentMethod) {
-      setIncomeError("Select where the income was received");
+      setIncomeError("Select where the credit was received");
       return;
     }
     setSavingIncome(true);
@@ -441,7 +441,7 @@ export default function DashboardPage() {
   }
 
   async function deleteIncome(record: IncomeRecord) {
-    if (!confirm(`Delete ${record.source} income of ${formatCurrency(record.amount)}?`)) return;
+    if (!confirm(`Delete ${record.source} credit of ${formatCurrency(record.amount)}?`)) return;
     const supabase = createClient();
     const { error } = await supabase.from("income_records").delete().eq("id", record.id);
     if (error) {
@@ -507,7 +507,7 @@ export default function DashboardPage() {
             Unable to load Lend & Borrow totals: {lendingSummaryError}
           </p>
         )}
-        {/* Income */}
+        {/* Credit */}
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <div className="flex items-start justify-between gap-3">
             <button
@@ -516,7 +516,7 @@ export default function DashboardPage() {
               className="text-left"
               aria-expanded={incomeDetailsOpen}
             >
-              <p className="text-xs text-gray-500 uppercase tracking-wide">Total Income</p>
+              <p className="text-xs text-gray-500 uppercase tracking-wide">Total Credit</p>
               <span className="flex items-center gap-2 mt-1">
                 <span className="text-2xl font-semibold text-gray-900">{incomeAmount > 0 ? formatCurrency(incomeAmount) : "—"}</span>
                 <svg
@@ -533,7 +533,7 @@ export default function DashboardPage() {
                 </svg>
               </span>
             </button>
-            <button onClick={openAddIncome} className="text-sm text-gray-900 font-medium border border-gray-300 rounded-lg px-3 py-1.5">Add Income</button>
+            <button onClick={openAddIncome} className="text-sm text-gray-900 font-medium border border-gray-300 rounded-lg px-3 py-1.5">Add Credit</button>
           </div>
           {incomeError && !incomeFormOpen && <p className="text-red-500 text-xs mt-2">{incomeError}</p>}
           {incomeDetailsOpen && (
@@ -551,15 +551,15 @@ export default function DashboardPage() {
                   </div>
                 </div>
               ))}
-              {incomeRecords.length === 0 && <p className="text-sm text-gray-400 py-2">No income records this month.</p>}
+              {incomeRecords.length === 0 && <p className="text-sm text-gray-400 py-2">No credit records this month.</p>}
             </div>
           )}
         </div>
 
         {incomeFormOpen && (
           <div className="bg-white border border-gray-200 rounded-xl p-4 space-y-3">
-            <p className="text-sm font-medium text-gray-900">{editingIncomeId ? "Edit Income" : "Add Income"}</p>
-            <input type="text" required value={incomeForm.source} onChange={(e) => setIncomeForm({ ...incomeForm, source: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Income source / name" />
+            <p className="text-sm font-medium text-gray-900">{editingIncomeId ? "Edit Credit" : "Add Credit"}</p>
+            <input type="text" required value={incomeForm.source} onChange={(e) => setIncomeForm({ ...incomeForm, source: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Credit source / name" />
             <input type="number" required min="0.01" step="0.01" value={incomeForm.amount} onChange={(e) => setIncomeForm({ ...incomeForm, amount: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Amount" />
             <label className="block text-xs text-gray-600">
               Received To <span className="text-red-500">*</span>
@@ -583,17 +583,17 @@ export default function DashboardPage() {
             <textarea value={incomeForm.note} onChange={(e) => setIncomeForm({ ...incomeForm, note: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Notes (optional)" rows={2} />
             {incomeError && <p className="text-red-500 text-xs">{incomeError}</p>}
             <div className="flex gap-2">
-              <button onClick={saveIncome} disabled={savingIncome} className="flex-1 bg-gray-900 text-white py-2 rounded-lg text-sm font-medium disabled:opacity-50">{savingIncome ? "Saving…" : "Save Income"}</button>
+              <button onClick={saveIncome} disabled={savingIncome} className="flex-1 bg-gray-900 text-white py-2 rounded-lg text-sm font-medium disabled:opacity-50">{savingIncome ? "Saving…" : "Save Credit"}</button>
               <button onClick={() => { setIncomeFormOpen(false); setIncomeError(""); }} className="flex-1 border border-gray-200 text-gray-600 py-2 rounded-lg text-sm">Cancel</button>
             </div>
           </div>
         )}
 
-        {/* Expenses + Savings row */}
+        {/* Debit + Savings row */}
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-white border border-gray-200 rounded-xl p-4">
             <p className="text-xs text-gray-500 uppercase tracking-wide">
-              Expenses
+              Debit
             </p>
             <p className="text-xl font-semibold text-gray-900 mt-1">
               {formatCurrency(totalExpenses)}
@@ -651,7 +651,7 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* Outstanding lending and borrowing are separate from income and expenses. */}
+        {/* Outstanding lending and borrowing are separate from credits and debits. */}
         <div className="grid grid-cols-2 gap-3">
           <div className="bg-white border border-gray-200 rounded-xl p-4">
             <p className="text-xs text-gray-500 uppercase tracking-wide">
@@ -709,7 +709,7 @@ export default function DashboardPage() {
         {/* Empty state */}
         {expenses.length === 0 && (
           <div className="text-center py-8 text-gray-400 text-sm">
-            No expenses this month.
+            No debits this month.
           </div>
         )}
       </div>
