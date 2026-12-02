@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase";
 import { notifyFinancialRecordsChanged } from "@/lib/financial-events";
 import BottomNav from "@/components/BottomNav";
-import { CATEGORIES, Category } from "@/lib/types";
+import { CATEGORIES, Category, PaymentMethod } from "@/lib/types";
 import { getTodayString } from "@/lib/utils";
 
 export default function AddExpensePage() {
@@ -15,6 +15,7 @@ export default function AddExpensePage() {
   const [customCategory, setCustomCategory] = useState("");
   const [note, setNote] = useState("");
   const [date, setDate] = useState(getTodayString());
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | "">("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -29,6 +30,10 @@ export default function AddExpensePage() {
     }
     if (!category) {
       setError("Select a category");
+      return;
+    }
+    if (!paymentMethod) {
+      setError("Select how the expense was paid");
       return;
     }
     if (category === "Other" && !customCategory.trim()) {
@@ -54,6 +59,7 @@ export default function AddExpensePage() {
       user_id: user.id,
       amount: amt,
       category,
+      payment_method: paymentMethod,
       custom_category:
         category === "Other" ? customCategory.trim() || null : null,
       note: note.trim() || null,
@@ -151,6 +157,25 @@ export default function AddExpensePage() {
             className="w-full border border-gray-300 rounded-lg px-3 py-3 text-gray-900 focus:outline-none focus:border-gray-500"
             placeholder="e.g. Lunch at office"
           />
+        </div>
+
+        {/* Payment method */}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Paid From <span className="text-red-500">*</span>
+          </label>
+          <select
+            required
+            value={paymentMethod}
+            onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod | "")}
+            className="w-full border border-gray-300 rounded-lg px-3 py-3 text-gray-900 focus:outline-none focus:border-gray-500 bg-white"
+          >
+            <option value="" disabled>
+              Select payment method
+            </option>
+            <option value="Cash">Cash</option>
+            <option value="Bank">Bank</option>
+          </select>
         </div>
 
         {/* Date */}

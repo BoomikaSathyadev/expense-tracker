@@ -12,17 +12,86 @@ export default function SettingsPage() {
   const [user, setUser] = useState<User | null>(null);
   const [clearing, setClearing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [startingBalances, setStartingBalances] = useState({
+    cash: "0",
+    bank: "0",
+  });
+  const [startingBalanceError, setStartingBalanceError] = useState("");
+  const [startingBalanceSaved, setStartingBalanceSaved] = useState(false);
+  const [savingStartingBalances, setSavingStartingBalances] = useState(false);
 
   useEffect(() => {
-    const supabase = createClient();
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    async function loadSettings() {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (!user) {
         router.replace("/auth");
-      } else {
-        setUser(user);
+        return;
       }
-    });
+      setUser(user);
+      const { data, error } = await supabase
+        .from("account_starting_balances")
+        .select("cash_balance, bank_balance")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (error) {
+        setStartingBalanceError(error.message);
+        return;
+      }
+      if (data) {
+        setStartingBalances({
+          cash: String(data.cash_balance),
+          bank: String(data.bank_balance),
+        });
+      }
+    }
+
+    void loadSettings();
   }, [router]);
+
+  async function saveStartingBalances(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cashBalance = Number(startingBalances.cash);
+    const bankBalance = Number(startingBalances.bank);
+    if (
+      !Number.isFinite(cashBalance) ||
+      !Number.isFinite(bankBalance)
+    ) {
+      setStartingBalanceError("Enter valid starting balances.");
+      return;
+    }
+
+    setSavingStartingBalances(true);
+    setStartingBalanceError("");
+    setStartingBalanceSaved(false);
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      setSavingStartingBalances(false);
+      router.replace("/auth");
+      return;
+    }
+    const { error } = await supabase.from("account_starting_balances").upsert(
+      {
+        user_id: user.id,
+        cash_balance: cashBalance,
+        bank_balance: bankBalance,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+    setSavingStartingBalances(false);
+    if (error) {
+      setStartingBalanceError(error.message);
+      return;
+    }
+    setStartingBalanceSaved(true);
+    notifyFinancialRecordsChanged();
+  }
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -34,7 +103,7 @@ export default function SettingsPage() {
   async function handleClearData() {
     if (
       !confirm(
-        "This will permanently delete ALL your expenses, income, lending transactions and repayment records. This cannot be undone. Continue?"
+        "This will permanently delete ALL your expenses, income, lending transactions, repayment records and starting balances. This cannot be undone. Continue?"
       )
     )
       return;
@@ -56,6 +125,7 @@ export default function SettingsPage() {
       supabase.from("monthly_income").delete().eq("user_id", user.id),
       supabase.from("lending_transactions").delete().eq("user_id", user.id),
       supabase.from("lending_repayments").delete().eq("user_id", user.id),
+      supabase.from("account_starting_balances").delete().eq("user_id", user.id),
     ]);
 
     const failure = results.find((result) => result.error)?.error;
@@ -86,6 +156,79 @@ export default function SettingsPage() {
       </div>
 
       <div className="px-4 space-y-3">
+        <form
+          onSubmit={saveStartingBalances}
+          className="bg-white border border-gray-200 rounded-xl p-4 space-y-3"
+        >
+          <div>
+            <p className="text-xs text-gray-500 uppercase tracking-wide">
+              Starting Balances
+            </p>
+            <p className="text-xs text-gray-400 mt-1">
+              Set the Cash and Bank amounts you had before tracking transactions.
+            </p>
+          </div>
+          <label className="block text-sm text-gray-700">
+            Starting Cash Balance
+            <span className="relative block mt-1">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
+                ₹
+              </span>
+              <input
+                type="number"
+                required
+                step="0.01"
+                value={startingBalances.cash}
+                onChange={(event) =>
+                  setStartingBalances({
+                    ...startingBalances,
+                    cash: event.target.value,
+                  })
+                }
+                className="w-full border border-gray-300 rounded-lg pl-7 pr-3 py-2.5 text-gray-900"
+              />
+            </span>
+          </label>
+          <label className="block text-sm text-gray-700">
+            Starting Bank Balance
+            <span className="relative block mt-1">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
+                ₹
+              </span>
+              <input
+                type="number"
+                required
+                step="0.01"
+                value={startingBalances.bank}
+                onChange={(event) =>
+                  setStartingBalances({
+                    ...startingBalances,
+                    bank: event.target.value,
+                  })
+                }
+                className="w-full border border-gray-300 rounded-lg pl-7 pr-3 py-2.5 text-gray-900"
+              />
+            </span>
+          </label>
+          {startingBalanceError && (
+            <p role="alert" className="text-xs text-red-600">
+              {startingBalanceError}
+            </p>
+          )}
+          {startingBalanceSaved && (
+            <p role="status" className="text-xs text-gray-500">
+              Starting balances saved.
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={savingStartingBalances}
+            className="w-full bg-gray-900 text-white py-2.5 rounded-lg text-sm font-medium disabled:opacity-50"
+          >
+            {savingStartingBalances ? "Saving…" : "Save Starting Balances"}
+          </button>
+        </form>
+
         {/* Account */}
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <p className="text-xs text-gray-500 uppercase tracking-wide mb-2">
@@ -117,7 +260,7 @@ export default function SettingsPage() {
             Danger Zone
           </p>
           <p className="text-sm text-gray-600 mb-3">
-            Permanently delete all your expenses, income, lending transactions and repayment records.
+            Permanently delete all your expenses, income, lending transactions, repayment records and starting balances.
           </p>
           <button
             onClick={handleClearData}

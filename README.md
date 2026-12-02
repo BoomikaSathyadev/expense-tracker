@@ -63,7 +63,20 @@ repayments from exceeding a transaction balance. Deleting a transaction
 cascades to its repayment history; the app asks for confirmation before doing
 so. Transaction amounts cannot be edited below the repayments already recorded.
 
-### 5. Install & Run
+### 5. Add Cash and Bank payment tracking
+
+After the income-record and lending migrations above, run
+`supabase/migrations/202612020001_account_payment_methods.sql` in the Supabase SQL
+Editor. It adds nullable Cash/Bank payment-method columns (leaving historical
+transactions unclassified), and a user-scoped table for starting Cash and Bank
+balances. Existing transactions without a payment method are shown as
+"Payment method not recorded" and do not affect either account total until
+their method is assigned by editing the transaction.
+
+Starting balances can be entered or changed in **Settings → Starting Balances**.
+If no starting-balance row exists, both accounts are treated as zero.
+
+### 6. Install & Run
 
 ```bash
 npm install
@@ -89,6 +102,8 @@ Open [http://localhost:3000](http://localhost:3000)
   and separate outstanding lent/borrowed totals
 - Lend & Borrow: person-grouped transactions, partial/full repayments, and
   editable repayment history
+- Money by Account: Cash and Bank balances calculated from starting balances,
+  income, expenses, lending, borrowing, and repayments
 - History: filter by month, edit and delete expenses
 - Settings: account info, logout, clear all data
 - PWA installable

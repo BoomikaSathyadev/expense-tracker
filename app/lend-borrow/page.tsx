@@ -6,6 +6,7 @@ import BottomNav from "@/components/BottomNav";
 import { fetchAllPages } from "@/lib/lending";
 import { createClient } from "@/lib/supabase";
 import { notifyFinancialRecordsChanged } from "@/lib/financial-events";
+import type { PaymentMethod } from "@/lib/types";
 import { formatCurrency, formatDate, getTodayString } from "@/lib/utils";
 
 type TransactionType = "lent" | "borrowed";
@@ -16,6 +17,7 @@ interface LendingTransaction {
   type: TransactionType;
   person_name: string;
   amount: number;
+  payment_method: PaymentMethod | null;
   date: string;
   note: string | null;
   created_at: string;
@@ -26,6 +28,7 @@ interface Repayment {
   user_id: string;
   transaction_id: string;
   amount: number;
+  payment_method: PaymentMethod | null;
   date: string;
   created_at: string;
 }
@@ -53,6 +56,7 @@ export default function LendBorrowPage() {
     type: "lent" as TransactionType,
     personName: "",
     amount: "",
+    paymentMethod: "" as PaymentMethod | "",
     date: getTodayString(),
     note: "",
   });
@@ -65,6 +69,7 @@ export default function LendBorrowPage() {
   );
   const [repaymentForm, setRepaymentForm] = useState({
     amount: "",
+    paymentMethod: "" as PaymentMethod | "",
     date: getTodayString(),
   });
   const [repaymentError, setRepaymentError] = useState("");
@@ -105,6 +110,7 @@ export default function LendBorrowPage() {
             .eq("user_id", user.id)
             .order("date", { ascending: false })
             .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
             .range(from, to)
         ),
         fetchAllPages((from, to) =>
@@ -114,6 +120,7 @@ export default function LendBorrowPage() {
             .eq("user_id", user.id)
             .order("date", { ascending: false })
             .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
             .range(from, to)
         ),
       ]);
@@ -198,6 +205,7 @@ export default function LendBorrowPage() {
       type: "lent",
       personName: "",
       amount: "",
+      paymentMethod: "",
       date: getTodayString(),
       note: "",
     });
@@ -211,6 +219,7 @@ export default function LendBorrowPage() {
       type: transaction.type,
       personName: transaction.person_name,
       amount: String(transaction.amount),
+      paymentMethod: transaction.payment_method || "",
       date: transaction.date,
       note: transaction.note || "",
     });
@@ -228,6 +237,10 @@ export default function LendBorrowPage() {
     }
     if (!Number.isFinite(amount) || amount <= 0) {
       setTransactionError("Enter a valid positive amount.");
+      return;
+    }
+    if (!transactionForm.paymentMethod) {
+      setTransactionError("Select how the money moved.");
       return;
     }
     if (!transactionForm.date) {
@@ -251,6 +264,7 @@ export default function LendBorrowPage() {
       type: transactionForm.type,
       person_name: personName,
       amount,
+      payment_method: transactionForm.paymentMethod,
       date: transactionForm.date,
       note: transactionForm.note.trim() || null,
     };
@@ -319,6 +333,7 @@ export default function LendBorrowPage() {
     setEditingRepaymentId(repayment?.id || null);
     setRepaymentForm({
       amount: repayment ? String(repayment.amount) : "",
+      paymentMethod: repayment?.payment_method || "",
       date: repayment?.date || getTodayString(),
     });
     setRepaymentError("");
@@ -330,6 +345,10 @@ export default function LendBorrowPage() {
     const amount = Number(repaymentForm.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
       setRepaymentError("Enter a valid positive repayment amount.");
+      return;
+    }
+    if (!repaymentForm.paymentMethod) {
+      setRepaymentError("Select how the repayment was received or paid.");
       return;
     }
     if (!repaymentForm.date) {
@@ -351,6 +370,7 @@ export default function LendBorrowPage() {
 
     const values = {
       amount,
+      payment_method: repaymentForm.paymentMethod,
       date: repaymentForm.date,
     };
     const { error } = editingRepaymentId
@@ -570,7 +590,8 @@ export default function LendBorrowPage() {
                         <div className="border-l border-gray-300 pl-3">
                         <div className="flex items-center justify-between gap-3">
                           <p className="text-xs text-gray-600">
-                            {formatDate(transaction.date)}
+                            {formatDate(transaction.date)} ·{" "}
+                            {transaction.payment_method || "Payment method not recorded"}
                           </p>
                           <p className="text-xs font-medium text-gray-800 text-right">
                             {formatCurrency(transaction.amount)}
@@ -649,7 +670,8 @@ export default function LendBorrowPage() {
                                     <div className="min-w-0">
                                       <p className="text-[11px] text-gray-600">
                                         {formatDate(repayment.date)} ·{" "}
-                                        {formatCurrency(repayment.amount)}
+                                        {formatCurrency(repayment.amount)} ·{" "}
+                                        {repayment.payment_method || "Payment method not recorded"}
                                       </p>
                                     </div>
                                     <span className="flex gap-2 shrink-0">
@@ -710,6 +732,27 @@ export default function LendBorrowPage() {
                                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
                               />
                             </div>
+                            <label className="block text-[11px] text-gray-600">
+                              {transaction.type === "lent" ? "Received To" : "Paid From"}{" "}
+                              <span className="text-red-500">*</span>
+                              <select
+                                required
+                                value={repaymentForm.paymentMethod}
+                                onChange={(event) =>
+                                  setRepaymentForm({
+                                    ...repaymentForm,
+                                    paymentMethod: event.target.value as PaymentMethod | "",
+                                  })
+                                }
+                                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
+                              >
+                                <option value="" disabled>
+                                  Select payment method
+                                </option>
+                                <option value="Cash">Cash</option>
+                                <option value="Bank">Bank</option>
+                              </select>
+                            </label>
                             <input
                               type="date"
                               required
@@ -831,7 +874,7 @@ export default function LendBorrowPage() {
               </div>
             </fieldset>
             <label className="block text-xs text-gray-600">
-              Person's name <span className="text-red-500">*</span>
+              Person&apos;s name <span className="text-red-500">*</span>
               <input
                 type="text"
                 required
@@ -869,6 +912,27 @@ export default function LendBorrowPage() {
                   placeholder="0.00"
                 />
               </span>
+            </label>
+            <label className="block text-xs text-gray-600">
+              {transactionForm.type === "lent" ? "Paid From" : "Received To"}{" "}
+              <span className="text-red-500">*</span>
+              <select
+                required
+                value={transactionForm.paymentMethod}
+                onChange={(event) =>
+                  setTransactionForm({
+                    ...transactionForm,
+                    paymentMethod: event.target.value as PaymentMethod | "",
+                  })
+                }
+                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900 bg-white"
+              >
+                <option value="" disabled>
+                  Select payment method
+                </option>
+                <option value="Cash">Cash</option>
+                <option value="Bank">Bank</option>
+              </select>
             </label>
             <label className="block text-xs text-gray-600">
               Transaction date <span className="text-red-500">*</span>

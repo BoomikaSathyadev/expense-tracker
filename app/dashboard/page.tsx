@@ -4,11 +4,13 @@ import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase";
 import { fetchAllPages } from "@/lib/lending";
+import { calculateAccountBalances } from "@/lib/account-balances";
 import {
   FINANCIAL_RECORDS_CHANGED_EVENT,
+  notifyFinancialRecordsChanged,
 } from "@/lib/financial-events";
 import BottomNav from "@/components/BottomNav";
-import { Expense, IncomeRecord } from "@/lib/types";
+import { Expense, IncomeRecord, PaymentMethod } from "@/lib/types";
 import {
   formatCurrency,
   formatMonthYear,
@@ -121,13 +123,21 @@ export default function DashboardPage() {
   const [incomeDetailsOpen, setIncomeDetailsOpen] = useState(false);
   const [incomeFormOpen, setIncomeFormOpen] = useState(false);
   const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
-  const [incomeForm, setIncomeForm] = useState({ source: "", amount: "", date: todayAsInputDate(), note: "" });
+  const [incomeForm, setIncomeForm] = useState({
+    source: "",
+    amount: "",
+    date: todayAsInputDate(),
+    note: "",
+    paymentMethod: "" as PaymentMethod | "",
+  });
   const [incomeError, setIncomeError] = useState("");
   const [savingIncome, setSavingIncome] = useState(false);
   const [cumulativeSavings, setCumulativeSavings] = useState(0);
   const [totalLentOutstanding, setTotalLentOutstanding] = useState(0);
   const [totalBorrowedOutstanding, setTotalBorrowedOutstanding] = useState(0);
   const [lendingSummaryError, setLendingSummaryError] = useState("");
+  const [accountBalanceError, setAccountBalanceError] = useState("");
+  const [accountBalances, setAccountBalances] = useState({ cash: 0, bank: 0 });
   const [availableMonths, setAvailableMonths] = useState<
     { year: number; month: number }[]
   >([]);
@@ -150,6 +160,7 @@ export default function DashboardPage() {
         allExpensesRes,
         lendingRes,
         repaymentsRes,
+        startingBalancesRes,
       ] =
         await Promise.all([
           supabase
@@ -170,29 +181,43 @@ export default function DashboardPage() {
               `${year}-${String(month).padStart(2, "0")}-${new Date(year, month, 0).getDate()}`
             )
             .order("date", { ascending: false }),
-          supabase
-            .from("income_records")
-            .select("date, amount")
-            .eq("user_id", user.id)
-            .order("date", { ascending: true }),
-          supabase
-            .from("expenses")
-            .select("date, amount")
-            .eq("user_id", user.id),
+          fetchAllPages((from, to) =>
+            supabase
+              .from("income_records")
+              .select("id, date, amount, payment_method")
+              .eq("user_id", user.id)
+              .order("id", { ascending: true })
+              .range(from, to)
+          ),
+          fetchAllPages((from, to) =>
+            supabase
+              .from("expenses")
+              .select("id, date, amount, payment_method")
+              .eq("user_id", user.id)
+              .order("id", { ascending: true })
+              .range(from, to)
+          ),
           fetchAllPages((from, to) =>
             supabase
               .from("lending_transactions")
-              .select("id, type, amount")
+              .select("id, type, amount, payment_method")
               .eq("user_id", user.id)
+              .order("id", { ascending: true })
               .range(from, to)
           ),
           fetchAllPages((from, to) =>
             supabase
               .from("lending_repayments")
-              .select("transaction_id, amount")
+              .select("id, transaction_id, amount, payment_method")
               .eq("user_id", user.id)
+              .order("id", { ascending: true })
               .range(from, to)
           ),
+          supabase
+            .from("account_starting_balances")
+            .select("cash_balance, bank_balance")
+            .eq("user_id", user.id)
+            .maybeSingle(),
         ]);
 
       setIncomeRecords(incomeRes.data || []);
@@ -230,6 +255,31 @@ export default function DashboardPage() {
         );
         setTotalLentOutstanding(lentCents / 100);
         setTotalBorrowedOutstanding(borrowedCents / 100);
+      }
+
+      const accountQueryError =
+        allIncomeRes.error ||
+        allExpensesRes.error ||
+        lendingRes.error ||
+        repaymentsRes.error ||
+        startingBalancesRes.error;
+      if (accountQueryError) {
+        setAccountBalanceError(accountQueryError.message);
+      } else {
+        setAccountBalanceError("");
+        const starting = startingBalancesRes.data;
+        setAccountBalances(
+          calculateAccountBalances(
+            {
+              cash: Number(starting?.cash_balance || 0),
+              bank: Number(starting?.bank_balance || 0),
+            },
+            allIncomeRes.data || [],
+            allExpensesRes.data || [],
+            lendingRes.data || [],
+            repaymentsRes.data || []
+          )
+        );
       }
 
       // Build available months from income + expenses
@@ -315,14 +365,26 @@ export default function DashboardPage() {
 
   function openAddIncome() {
     setEditingIncomeId(null);
-    setIncomeForm({ source: "", amount: "", date: todayAsInputDate(), note: "" });
+    setIncomeForm({
+      source: "",
+      amount: "",
+      date: todayAsInputDate(),
+      note: "",
+      paymentMethod: "",
+    });
     setIncomeError("");
     setIncomeFormOpen(true);
   }
 
   function openEditIncome(record: IncomeRecord) {
     setEditingIncomeId(record.id);
-    setIncomeForm({ source: record.source, amount: String(record.amount), date: record.date, note: record.note || "" });
+    setIncomeForm({
+      source: record.source,
+      amount: String(record.amount),
+      date: record.date,
+      note: record.note || "",
+      paymentMethod: record.payment_method || "",
+    });
     setIncomeError("");
     setIncomeFormOpen(true);
   }
@@ -341,6 +403,10 @@ export default function DashboardPage() {
       setIncomeError("Choose the date received");
       return;
     }
+    if (!incomeForm.paymentMethod) {
+      setIncomeError("Select where the income was received");
+      return;
+    }
     setSavingIncome(true);
     setIncomeError("");
     const supabase = createClient();
@@ -352,7 +418,13 @@ export default function DashboardPage() {
       return;
     }
 
-    const values = { source: incomeForm.source.trim(), amount: val, date: incomeForm.date, note: incomeForm.note.trim() || null };
+    const values = {
+      source: incomeForm.source.trim(),
+      amount: val,
+      date: incomeForm.date,
+      note: incomeForm.note.trim() || null,
+      payment_method: incomeForm.paymentMethod,
+    };
     const { error } = editingIncomeId
       ? await supabase.from("income_records").update(values).eq("id", editingIncomeId).eq("user_id", user.id)
       : await supabase.from("income_records").insert({ ...values, user_id: user.id });
@@ -363,6 +435,7 @@ export default function DashboardPage() {
     }
     setIncomeFormOpen(false);
     setSavingIncome(false);
+    notifyFinancialRecordsChanged();
     fetchData(selectedYear, selectedMonth);
   }
 
@@ -374,6 +447,7 @@ export default function DashboardPage() {
       setIncomeError(error.message);
       return;
     }
+    notifyFinancialRecordsChanged();
     fetchData(selectedYear, selectedMonth);
   }
 
@@ -467,7 +541,7 @@ export default function DashboardPage() {
                 <div key={record.id} className="py-2.5 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-gray-800 truncate">{record.source}</p>
-                    <p className="text-xs text-gray-400">{formatDate(record.date)}{record.note ? ` · ${record.note}` : ""}</p>
+                    <p className="text-xs text-gray-400">{formatDate(record.date)} · {record.payment_method || "Payment method not recorded"}{record.note ? ` · ${record.note}` : ""}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm font-medium text-gray-900">{formatCurrency(record.amount)}</span>
@@ -486,6 +560,24 @@ export default function DashboardPage() {
             <p className="text-sm font-medium text-gray-900">{editingIncomeId ? "Edit Income" : "Add Income"}</p>
             <input type="text" required value={incomeForm.source} onChange={(e) => setIncomeForm({ ...incomeForm, source: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Income source / name" />
             <input type="number" required min="0.01" step="0.01" value={incomeForm.amount} onChange={(e) => setIncomeForm({ ...incomeForm, amount: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Amount" />
+            <label className="block text-xs text-gray-600">
+              Received To <span className="text-red-500">*</span>
+              <select
+                required
+                value={incomeForm.paymentMethod}
+                onChange={(e) =>
+                  setIncomeForm({
+                    ...incomeForm,
+                    paymentMethod: e.target.value as PaymentMethod | "",
+                  })
+                }
+                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
+              >
+                <option value="" disabled>Select payment method</option>
+                <option value="Cash">Cash</option>
+                <option value="Bank">Bank</option>
+              </select>
+            </label>
             <input type="date" required value={incomeForm.date} onChange={(e) => setIncomeForm({ ...incomeForm, date: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
             <textarea value={incomeForm.note} onChange={(e) => setIncomeForm({ ...incomeForm, note: e.target.value })} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Notes (optional)" rows={2} />
             {incomeError && <p className="text-red-500 text-xs">{incomeError}</p>}
@@ -525,6 +617,38 @@ export default function DashboardPage() {
             </p>
           </div>
         </div>
+
+        <section aria-labelledby="money-by-account-heading">
+          <h2
+            id="money-by-account-heading"
+            className="text-xs text-gray-500 uppercase tracking-wide mb-2 px-1"
+          >
+            Money by Account
+          </h2>
+          {accountBalanceError && (
+            <p role="alert" className="text-xs text-red-600 bg-red-50 rounded-lg p-3 mb-2">
+              Unable to load account balances: {accountBalanceError}
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wide">
+                Cash Balance
+              </p>
+              <p className="text-xl font-semibold text-gray-900 mt-1">
+                {accountBalanceError ? "—" : formatCurrency(accountBalances.cash)}
+              </p>
+            </div>
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <p className="text-xs text-gray-500 uppercase tracking-wide">
+                Bank Balance
+              </p>
+              <p className="text-xl font-semibold text-gray-900 mt-1">
+                {accountBalanceError ? "—" : formatCurrency(accountBalances.bank)}
+              </p>
+            </div>
+          </div>
+        </section>
 
         {/* Outstanding lending and borrowing are separate from income and expenses. */}
         <div className="grid grid-cols-2 gap-3">

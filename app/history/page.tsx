@@ -3,9 +3,19 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase";
-import { notifyFinancialRecordsChanged } from "@/lib/financial-events";
+import {
+  FINANCIAL_RECORDS_CHANGED_EVENT,
+  notifyFinancialRecordsChanged,
+} from "@/lib/financial-events";
+import { fetchAllPages } from "@/lib/lending";
 import BottomNav from "@/components/BottomNav";
-import { Expense, IncomeRecord, CATEGORIES, Category } from "@/lib/types";
+import {
+  Expense,
+  IncomeRecord,
+  CATEGORIES,
+  Category,
+  PaymentMethod,
+} from "@/lib/types";
 import {
   formatCurrency,
   formatDate,
@@ -13,11 +23,22 @@ import {
   getCurrentYearMonth,
 } from "@/lib/utils";
 
+interface MoneyMovement {
+  id: string;
+  date: string;
+  description: string;
+  amount: number;
+  paymentMethod: PaymentMethod | null;
+  createdAt: string;
+}
+
 export default function HistoryPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [incomeRecords, setIncomeRecords] = useState<IncomeRecord[]>([]);
+  const [moneyMovements, setMoneyMovements] = useState<MoneyMovement[]>([]);
+  const [historyError, setHistoryError] = useState("");
   const [selectedYear, setSelectedYear] = useState(0);
   const [selectedMonth, setSelectedMonth] = useState(0);
   const [availableMonths, setAvailableMonths] = useState<
@@ -30,6 +51,7 @@ export default function HistoryPage() {
     customCategory: "",
     note: "",
     date: "",
+    paymentMethod: "" as PaymentMethod | "",
   });
   const [editError, setEditError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -47,21 +69,113 @@ export default function HistoryPage() {
       }
 
       const lastDay = new Date(year, month, 0).getDate();
-      const [{ data }, { data: incomeData }] = await Promise.all([supabase
-        .from("expenses")
-        .select("*")
-        .eq("user_id", user.id)
-        .gte("date", `${year}-${String(month).padStart(2, "0")}-01`)
-        .lte("date", `${year}-${String(month).padStart(2, "0")}-${lastDay}`)
-        .order("date", { ascending: false }),
-        supabase.from("income_records").select("*").eq("user_id", user.id)
-          .gte("date", `${year}-${String(month).padStart(2, "0")}-01`)
-          .lte("date", `${year}-${String(month).padStart(2, "0")}-${lastDay}`)
-          .order("date", { ascending: false }),
-      ]);
+      const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
+      const monthEnd = `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+      const [expenseResult, incomeResult, transactionsResult, repaymentsResult] =
+        await Promise.all([
+          supabase
+            .from("expenses")
+            .select("*")
+            .eq("user_id", user.id)
+            .gte("date", monthStart)
+            .lte("date", monthEnd)
+            .order("date", { ascending: false }),
+          supabase
+            .from("income_records")
+            .select("*")
+            .eq("user_id", user.id)
+            .gte("date", monthStart)
+            .lte("date", monthEnd)
+            .order("date", { ascending: false }),
+          fetchAllPages((from, to) =>
+            supabase
+              .from("lending_transactions")
+              .select(
+                "id, type, person_name, amount, date, payment_method, created_at"
+              )
+              .eq("user_id", user.id)
+              .order("date", { ascending: false })
+              .order("id", { ascending: true })
+              .range(from, to)
+          ),
+          fetchAllPages((from, to) =>
+            supabase
+              .from("lending_repayments")
+              .select(
+                "id, transaction_id, amount, date, payment_method, created_at"
+              )
+              .eq("user_id", user.id)
+              .order("date", { ascending: false })
+              .order("id", { ascending: true })
+              .range(from, to)
+          ),
+        ]);
 
-      setExpenses(data || []);
-      setIncomeRecords(incomeData || []);
+      const requestError =
+        expenseResult.error ||
+        incomeResult.error ||
+        transactionsResult.error ||
+        repaymentsResult.error;
+      if (requestError) {
+        setHistoryError(requestError.message);
+        setLoading(false);
+        return;
+      }
+
+      setHistoryError("");
+      setExpenses(expenseResult.data || []);
+      setIncomeRecords(incomeResult.data || []);
+      const transactionById = new Map(
+        (transactionsResult.data || []).map((transaction) => [
+          transaction.id,
+          transaction,
+        ])
+      );
+      const movements: MoneyMovement[] = [];
+      (transactionsResult.data || [])
+        .filter(
+          (transaction) =>
+            transaction.date >= monthStart && transaction.date <= monthEnd
+        )
+        .forEach((transaction) => {
+          movements.push({
+            id: `transaction-${transaction.id}`,
+            date: transaction.date,
+            description:
+              transaction.type === "lent"
+                ? `Money lent to ${transaction.person_name}`
+                : `Borrowed money from ${transaction.person_name}`,
+            amount: Number(transaction.amount),
+            paymentMethod: transaction.payment_method,
+            createdAt: transaction.created_at,
+          });
+        });
+      (repaymentsResult.data || [])
+        .filter(
+          (repayment) =>
+            repayment.date >= monthStart && repayment.date <= monthEnd
+        )
+        .forEach((repayment) => {
+          const transaction = transactionById.get(repayment.transaction_id);
+          if (!transaction) return;
+          movements.push({
+            id: `repayment-${repayment.id}`,
+            date: repayment.date,
+            description:
+              transaction.type === "lent"
+                ? `Repayment received from ${transaction.person_name}`
+                : `Repayment made to ${transaction.person_name}`,
+            amount: Number(repayment.amount),
+            paymentMethod: repayment.payment_method,
+            createdAt: repayment.created_at,
+          });
+        });
+      movements.sort(
+        (a, b) =>
+          b.date.localeCompare(a.date) ||
+          b.createdAt.localeCompare(a.createdAt)
+      );
+      setMoneyMovements(movements);
       setLoading(false);
     },
     [router]
@@ -75,17 +189,68 @@ export default function HistoryPage() {
       } = await supabase.auth.getUser();
       if (!user) return;
 
-      const [{ data }, { data: incomeData }] = await Promise.all([
-        supabase.from("expenses").select("date").eq("user_id", user.id),
-        supabase.from("income_records").select("date").eq("user_id", user.id),
-      ]);
+      const [
+        expensesResult,
+        incomeResult,
+        transactionsResult,
+        repaymentsResult,
+      ] =
+        await Promise.all([
+          fetchAllPages((from, to) =>
+            supabase
+              .from("expenses")
+              .select("date")
+              .eq("user_id", user.id)
+              .order("id", { ascending: true })
+              .range(from, to)
+          ),
+          fetchAllPages((from, to) =>
+            supabase
+              .from("income_records")
+              .select("date")
+              .eq("user_id", user.id)
+              .order("id", { ascending: true })
+              .range(from, to)
+          ),
+          fetchAllPages((from, to) =>
+            supabase
+              .from("lending_transactions")
+              .select("date")
+              .eq("user_id", user.id)
+              .order("id", { ascending: true })
+              .range(from, to)
+          ),
+          fetchAllPages((from, to) =>
+            supabase
+              .from("lending_repayments")
+              .select("date")
+              .eq("user_id", user.id)
+              .order("id", { ascending: true })
+              .range(from, to)
+          ),
+        ]);
+      const requestError =
+        expensesResult.error ||
+        incomeResult.error ||
+        transactionsResult.error ||
+        repaymentsResult.error;
+      if (requestError) {
+        setHistoryError(requestError.message);
+        return;
+      }
 
       const monthSet = new Set<string>();
       monthSet.add(`${currentYear}-${currentMonth}`);
-      (data || []).forEach((r: { date: string }) => {
+      (expensesResult.data || []).forEach((r: { date: string }) => {
         monthSet.add(`${Number(r.date.slice(0, 4))}-${Number(r.date.slice(5, 7))}`);
       });
-      (incomeData || []).forEach((r: { date: string }) => {
+      (incomeResult.data || []).forEach((r: { date: string }) => {
+        monthSet.add(`${Number(r.date.slice(0, 4))}-${Number(r.date.slice(5, 7))}`);
+      });
+      (transactionsResult.data || []).forEach((r: { date: string }) => {
+        monthSet.add(`${Number(r.date.slice(0, 4))}-${Number(r.date.slice(5, 7))}`);
+      });
+      (repaymentsResult.data || []).forEach((r: { date: string }) => {
         monthSet.add(`${Number(r.date.slice(0, 4))}-${Number(r.date.slice(5, 7))}`);
       });
 
@@ -109,6 +274,22 @@ export default function HistoryPage() {
     fetchExpenses(year, month);
   }, [fetchExpenses, fetchAvailableMonths]);
 
+  useEffect(() => {
+    const handleFinancialRecordsChanged = () => {
+      void fetchExpenses(selectedYear, selectedMonth);
+      void fetchAvailableMonths(selectedYear, selectedMonth);
+    };
+    window.addEventListener(
+      FINANCIAL_RECORDS_CHANGED_EVENT,
+      handleFinancialRecordsChanged
+    );
+    return () =>
+      window.removeEventListener(
+        FINANCIAL_RECORDS_CHANGED_EVENT,
+        handleFinancialRecordsChanged
+      );
+  }, [fetchAvailableMonths, fetchExpenses, selectedMonth, selectedYear]);
+
   function handleMonthChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const [y, m] = e.target.value.split("-").map(Number);
     setSelectedYear(y);
@@ -125,6 +306,7 @@ export default function HistoryPage() {
       customCategory: expense.custom_category || "",
       note: expense.note || "",
       date: expense.date,
+      paymentMethod: expense.payment_method || "",
     });
     setEditError("");
   }
@@ -143,6 +325,10 @@ export default function HistoryPage() {
       setEditError("Enter a custom category name");
       return;
     }
+    if (!editForm.paymentMethod) {
+      setEditError("Select how the expense was paid");
+      return;
+    }
 
     setSaving(true);
     const supabase = createClient();
@@ -157,6 +343,7 @@ export default function HistoryPage() {
             : null,
         note: editForm.note.trim() || null,
         date: editForm.date,
+        payment_method: editForm.paymentMethod,
       })
       .eq("id", editingId!);
 
@@ -176,8 +363,12 @@ export default function HistoryPage() {
     if (!confirm("Delete this expense?")) return;
     setDeletingId(id);
     const supabase = createClient();
-    await supabase.from("expenses").delete().eq("id", id);
+    const { error } = await supabase.from("expenses").delete().eq("id", id);
     setDeletingId(null);
+    if (error) {
+      setHistoryError(error.message);
+      return;
+    }
     notifyFinancialRecordsChanged();
     fetchExpenses(selectedYear, selectedMonth);
   }
@@ -208,6 +399,11 @@ export default function HistoryPage() {
       </div>
 
       <div className="px-4 space-y-2">
+        {historyError && (
+          <p role="alert" className="text-sm text-red-600 bg-red-50 rounded-lg p-3">
+            Unable to load transaction history: {historyError}
+          </p>
+        )}
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs text-gray-500 uppercase tracking-wide">Income</p>
@@ -221,11 +417,45 @@ export default function HistoryPage() {
             <div key={record.id} className="flex items-start justify-between gap-3 py-2 border-t border-gray-100">
               <div className="min-w-0">
                 <p className="text-sm font-normal text-gray-900 truncate">{record.source}</p>
-                <p className="text-xs font-normal text-gray-400">{formatDate(record.date)}{record.note ? ` · ${record.note}` : ""}</p>
+                <p className="text-xs font-normal text-gray-400">{formatDate(record.date)} · {record.payment_method || "Payment method not recorded"}{record.note ? ` · ${record.note}` : ""}</p>
               </div>
               <span className="text-sm font-normal text-gray-900 shrink-0">{formatCurrency(record.amount)}</span>
             </div>
           ))}
+        </div>
+
+        <div className="bg-white border border-gray-200 rounded-xl p-4">
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-xs text-gray-500 uppercase tracking-wide">
+              Lending & Repayments
+            </p>
+          </div>
+          {moneyMovements.length === 0 ? (
+            <p className="text-sm text-gray-400">
+              No lending or repayment activity for{" "}
+              {formatMonthYear(selectedYear, selectedMonth)}.
+            </p>
+          ) : (
+            moneyMovements.map((movement) => (
+              <div
+                key={movement.id}
+                className="flex items-start justify-between gap-3 py-2 border-t border-gray-100"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-normal text-gray-900 truncate">
+                    {movement.description}
+                  </p>
+                  <p className="text-xs font-normal text-gray-400">
+                    {formatDate(movement.date)} ·{" "}
+                    {movement.paymentMethod || "Payment method not recorded"}
+                  </p>
+                </div>
+                <span className="text-sm font-normal text-gray-900 shrink-0">
+                  {formatCurrency(movement.amount)}
+                </span>
+              </div>
+            ))
+          )}
         </div>
 
         <div className="bg-white border border-gray-200 rounded-xl p-4">
@@ -313,6 +543,25 @@ export default function HistoryPage() {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none"
               />
 
+              <select
+                required
+                value={editForm.paymentMethod}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    paymentMethod: e.target.value as PaymentMethod | "",
+                  })
+                }
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none bg-white"
+                aria-label="Paid From"
+              >
+                <option value="" disabled>
+                  Paid From
+                </option>
+                <option value="Cash">Cash</option>
+                <option value="Bank">Bank</option>
+              </select>
+
               {editError && (
                 <p className="text-red-500 text-xs">{editError}</p>
               )}
@@ -346,7 +595,7 @@ export default function HistoryPage() {
                       : expense.category}
                   </p>
                   <p className="text-xs font-normal text-gray-400 truncate">
-                    {formatDate(expense.date)}{expense.note ? ` · ${expense.note}` : ""}
+                    {formatDate(expense.date)} · {expense.payment_method || "Payment method not recorded"}{expense.note ? ` · ${expense.note}` : ""}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">

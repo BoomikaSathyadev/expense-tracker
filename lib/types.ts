@@ -8,6 +8,8 @@ export type Category =
   | "Health"
   | "Other";
 
+export type PaymentMethod = "Cash" | "Bank";
+
 export const CATEGORIES: Category[] = [
   "Food",
   "Transport",
@@ -26,6 +28,7 @@ export interface Expense {
   category: Category;
   custom_category: string | null;
   note: string | null;
+  payment_method: PaymentMethod | null;
   date: string; // YYYY-MM-DD
   created_at: string;
 }
@@ -46,6 +49,7 @@ export interface IncomeRecord {
   amount: number;
   date: string;
   note: string | null;
+  payment_method: PaymentMethod | null;
   created_at: string;
 }
 
